@@ -65,7 +65,13 @@ class VoiceVoxService:
                         return style["id"]
         return None
 
-    async def add_user_dict_word(self, surface: str, pronunciation: str, accent_type: int | None = None) -> bool:
+    async def add_user_dict_word(
+        self,
+        surface: str,
+        pronunciation: str,
+        accent_type: int | None = None,
+        priority: int | None = None
+    ) -> bool:
         try:
             if accent_type is None:
                 # 登録後の読み（pronunciation）から推定する。
@@ -81,6 +87,8 @@ class VoiceVoxService:
                 "pronunciation": pronunciation,
                 "accent_type": accent_type
             }
+            if priority is not None:
+                payload["priority"] = priority
             async with self.session.post(f"{self.base_url}/user_dict_word", params = payload) as resp:
                 if resp.status != 200:
                     logger.warning("user dict registration failed: status=%s body=%s", resp.status, await resp.text())
@@ -89,3 +97,48 @@ class VoiceVoxService:
         except (aiohttp.ClientError, asyncio.TimeoutError):
             logger.exception("user dict registration failed: surface=%s", surface)
             return False
+
+    async def get_user_dict(self) -> dict[str, dict]:
+        """登録済み単語を {word_uuid: word} で返す。"""
+        async with self.session.get(f"{self.base_url}/user_dict") as resp:
+            resp.raise_for_status()
+            return await resp.json()
+
+    async def update_user_dict_word_priority(self, word_uuid: str, priority: int) -> dict | None:
+        """単語の優先度を変更し、変更後の単語を返す。失敗時は None。"""
+        try:
+            word = (await self.get_user_dict()).get(word_uuid)
+            if word is None:
+                return None
+
+            # PUT は surface / pronunciation / accent_type が必須のため既存値を引き継ぐ
+            payload = {
+                "surface": word["surface"],
+                "pronunciation": word["pronunciation"],
+                "accent_type": word["accent_type"],
+                "priority": priority
+            }
+            async with self.session.put(f"{self.base_url}/user_dict_word/{word_uuid}", params = payload) as resp:
+                if resp.status != 204:
+                    logger.warning("user dict update failed: status=%s body=%s", resp.status, await resp.text())
+                    return None
+            return {**word, "priority": priority}
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            logger.exception("user dict update failed: uuid=%s", word_uuid)
+            return None
+
+    async def delete_user_dict_word(self, word_uuid: str) -> dict | None:
+        """単語を削除し、削除した単語を返す。失敗時は None。"""
+        try:
+            word = (await self.get_user_dict()).get(word_uuid)
+            if word is None:
+                return None
+
+            async with self.session.delete(f"{self.base_url}/user_dict_word/{word_uuid}") as resp:
+                if resp.status != 204:
+                    logger.warning("user dict deletion failed: status=%s body=%s", resp.status, await resp.text())
+                    return None
+            return word
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            logger.exception("user dict deletion failed: uuid=%s", word_uuid)
+            return None
