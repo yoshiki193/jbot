@@ -61,13 +61,20 @@ class AudioPlayer:
             task = await self._queue.get()
             self._current = task
             try:
+                loop = asyncio.get_running_loop()
+                dequeued = loop.time()
                 await asyncio.wait([task])
                 if task.cancelled():
                     continue
                 if task.exception() is not None:
                     logger.error("synthesis failed", exc_info = task.exception())
                     continue
+                ready = loop.time()
                 await self._play(task.result())
+                logger.info(
+                    "playback: guild=%s wait_synthesis=%.2fs play=%.2fs backlog=%d",
+                    self.vc.guild.id, ready - dequeued, loop.time() - ready, self._queue.qsize()
+                )
             except asyncio.CancelledError:
                 task.cancel()
                 raise

@@ -33,14 +33,22 @@ class VoiceVoxService:
             return await resp.json()
 
     async def synthesize(self, text: str, speaker: int) -> bytes:
+        started = time.monotonic()
         query = await self._audio_query(text, speaker)
+        queried = time.monotonic()
         async with self.session.post(
             f"{self.base_url}/synthesis",
             params = {"speaker": speaker},
             json = query
         ) as resp:
             resp.raise_for_status()
-            return await resp.read()
+            wav = await resp.read()
+        finished = time.monotonic()
+        logger.info(
+            "synthesize: speaker=%s chars=%d audio_query=%.2fs synthesis=%.2fs",
+            speaker, len(text), queried - started, finished - queried
+        )
+        return wav
 
     async def get_speakers(self) -> list[dict]:
         now = time.monotonic()
