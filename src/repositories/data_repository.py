@@ -40,7 +40,8 @@ SCHEMA = [
     CREATE TABLE IF NOT EXISTS voicevox_speakers (
         guild_id   INTEGER NOT NULL,
         user_id    INTEGER NOT NULL,
-        speaker_id INTEGER NOT NULL,
+        speaker_id  INTEGER NOT NULL,
+        speed_scale REAL    NOT NULL DEFAULT 1.0,
         PRIMARY KEY (guild_id, user_id)
     )
     """,
@@ -54,6 +55,10 @@ SCHEMA = [
     )
     """,
 ]
+
+class VoicevoxVoice(NamedTuple):
+    speaker_id: int
+    speed_scale: float
 
 class FixMsg(NamedTuple):
     message_id: int
@@ -78,6 +83,13 @@ class DataRepository:
         with self.conn:
             for statement in SCHEMA:
                 self.conn.execute(statement)
+            self._migrate()
+
+    def _migrate(self):
+        # 既存 DB の voicevox_speakers には speed_scale 列がないため追加する
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(voicevox_speakers)")}
+        if "speed_scale" not in columns:
+            self.conn.execute("ALTER TABLE voicevox_speakers ADD COLUMN speed_scale REAL NOT NULL DEFAULT 1.0")
 
     def close(self):
         self.conn.close()
@@ -179,15 +191,23 @@ class DataRepository:
         ).fetchall()
         return [user_id for (user_id,) in rows]
 
-    def get_voicevox_speaker(self, guild_id: int, member_id: int):
-        return self._fetch_one(
-            "SELECT speaker_id FROM voicevox_speakers WHERE guild_id = ? AND user_id = ?",
+    def get_voicevox_voice(self, guild_id: int, member_id: int) -> VoicevoxVoice | None:
+        row = self.conn.execute(
+            "SELECT speaker_id, speed_scale FROM voicevox_speakers WHERE guild_id = ? AND user_id = ?",
             (guild_id, member_id)
-        )
+        ).fetchone()
+        return VoicevoxVoice(*row) if row else None
 
-    def set_voicevox_speaker(self, guild_id: int, speaker: int, member_id: int):
+    def set_voicevox_speaker(self, guild_id: int, speaker: int, member_id: int, speed_scale: float | None = None):
+        """speed_scale が None のときは登録済みの速度を維持する（未登録なら 1.0）。"""
         with self.conn:
             self.conn.execute(
-                "INSERT OR REPLACE INTO voicevox_speakers (guild_id, user_id, speaker_id) VALUES (?, ?, ?)",
-                (guild_id, member_id, speaker)
+                """
+                INSERT INTO voicevox_speakers (guild_id, user_id, speaker_id, speed_scale)
+                VALUES (?, ?, ?, COALESCE(?, 1.0))
+                ON CONFLICT (guild_id, user_id) DO UPDATE SET
+                    speaker_id  = excluded.speaker_id,
+                    speed_scale = COALESCE(?, speed_scale)
+                """,
+                (guild_id, member_id, speaker, speed_scale, speed_scale)
             )

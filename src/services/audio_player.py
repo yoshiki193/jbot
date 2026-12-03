@@ -35,10 +35,10 @@ class AudioPlayer:
         self._current: asyncio.Task[bytes] | None = None
         self._worker = asyncio.create_task(self._run())
 
-    def enqueue(self, text: str, speaker: int):
+    def enqueue(self, text: str, speaker: int, speed_scale: float = 1.0):
         self.last_active_at = discord.utils.utcnow()
         for chunk in split_text(text, MAX_CHARS_PER_SYNTHESIS):
-            self._queue.put_nowait(asyncio.create_task(self.voicevox.synthesize(chunk, speaker)))
+            self._queue.put_nowait(asyncio.create_task(self.voicevox.synthesize(chunk, speaker, speed_scale)))
 
     def clear(self):
         while True:

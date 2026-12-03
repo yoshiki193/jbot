@@ -34,10 +34,11 @@ class VoiceVoxService:
             resp.raise_for_status()
             return await resp.json()
 
-    async def synthesize(self, text: str, speaker: int) -> bytes:
+    async def synthesize(self, text: str, speaker: int, speed_scale: float = 1.0) -> bytes:
         async with self._synthesis_lock:
             started = time.monotonic()
             query = await self._audio_query(text, speaker)
+            query["speedScale"] = speed_scale
             queried = time.monotonic()
             async with self.session.post(
                 f"{self.base_url}/synthesis",

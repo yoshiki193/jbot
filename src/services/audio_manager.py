@@ -13,6 +13,7 @@ IDLE_TIMEOUT = datetime.timedelta(minutes = 10)
 RECONNECT_INTERVAL = datetime.timedelta(hours = 8)
 RECONNECT_NOTICE = "再接続します"
 DEFAULT_SPEAKER = 0
+DEFAULT_SPEED_SCALE = 1.0
 
 def has_listeners(channel: discord.abc.Connectable) -> bool:
     return any(not member.bot for member in channel.members)
@@ -42,12 +43,13 @@ class AudioManager:
             return False
 
         speaker = DEFAULT_SPEAKER
+        speed_scale = DEFAULT_SPEED_SCALE
         if member_id is not None:
-            stored = self.repo.get_voicevox_speaker(guild_id, member_id)
+            stored = self.repo.get_voicevox_voice(guild_id, member_id)
             if stored is not None:
-                speaker = stored
+                speaker, speed_scale = stored
 
-        player.enqueue(text, speaker)
+        player.enqueue(text, speaker, speed_scale)
         return True
 
     async def connect(self, channel: discord.VoiceChannel) -> bool:

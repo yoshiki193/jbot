@@ -135,8 +135,15 @@ class VoiceCog(commands.Cog):
 
     @app_commands.command(description = "change model")
     @app_commands.guild_only()
+    @app_commands.describe(speed = "読み上げ速度（0.5〜2.0、1.0 が標準）。省略時は現在の設定を維持")
     @app_commands.autocomplete(vv = vv_autocomplete, style = style_autocomplete)
-    async def change_model(self, interaction: discord.Interaction, vv: str, style: str):
+    async def change_model(
+        self,
+        interaction: discord.Interaction,
+        vv: str,
+        style: str,
+        speed: app_commands.Range[float, 0.5, 2.0] | None = None
+    ):
         await interaction.response.defer(ephemeral = True, thinking = True)
         try:
             speaker = await self.voicevox.find_style_id(vv, style)
@@ -148,8 +155,11 @@ class VoiceCog(commands.Cog):
             await interaction.followup.send("モデル変更に失敗しました", ephemeral = True)
             return
 
-        self.repo.set_voicevox_speaker(interaction.guild_id, speaker, interaction.user.id)
-        await interaction.followup.send(f"あなたのモデルを{vv}の{style}に変更しました", ephemeral = True)
+        self.repo.set_voicevox_speaker(interaction.guild_id, speaker, interaction.user.id, speed)
+        message = f"あなたのモデルを{vv}の{style}に変更しました"
+        if speed is not None:
+            message += f"（速度 {speed:g}）"
+        await interaction.followup.send(message, ephemeral = True)
 
     @app_commands.command(description = "subscribe user dict")
     @app_commands.describe(
