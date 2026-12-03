@@ -42,6 +42,9 @@ class VoiceCog(commands.Cog):
             if not await self.audio.ensure_connected(message.channel):
                 return
 
+        # 投稿時刻（Discord 側の記録）から受信までの遅れ
+        lag = (discord.utils.utcnow() - message.created_at).total_seconds()
+        logger.info("message received: guild=%s gateway_lag=%.2fs", guild_id, lag)
         self.audio.speak(guild_id, message.clean_content, message.author.id)
 
     def _can_auto_connect(self, message: discord.Message) -> bool:

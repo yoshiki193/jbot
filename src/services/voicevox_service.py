@@ -14,6 +14,8 @@ class VoiceVoxService:
         self.session: aiohttp.ClientSession | None = None
         self._speakers: list[dict] | None = None
         self._speakers_fetched_at = 0.0
+        # 合成を同時に走らせると VRAM の使用量が重なるため 1 件ずつ処理する
+        self._synthesis_lock = asyncio.Semaphore(1)
 
     async def start(self):
         if self.session is None:
@@ -33,17 +35,18 @@ class VoiceVoxService:
             return await resp.json()
 
     async def synthesize(self, text: str, speaker: int) -> bytes:
-        started = time.monotonic()
-        query = await self._audio_query(text, speaker)
-        queried = time.monotonic()
-        async with self.session.post(
-            f"{self.base_url}/synthesis",
-            params = {"speaker": speaker},
-            json = query
-        ) as resp:
-            resp.raise_for_status()
-            wav = await resp.read()
-        finished = time.monotonic()
+        async with self._synthesis_lock:
+            started = time.monotonic()
+            query = await self._audio_query(text, speaker)
+            queried = time.monotonic()
+            async with self.session.post(
+                f"{self.base_url}/synthesis",
+                params = {"speaker": speaker},
+                json = query
+            ) as resp:
+                resp.raise_for_status()
+                wav = await resp.read()
+            finished = time.monotonic()
         logger.info(
             "synthesize: speaker=%s chars=%d audio_query=%.2fs synthesis=%.2fs",
             speaker, len(text), queried - started, finished - queried

@@ -1,13 +1,24 @@
 import asyncio
 import io
 import logging
+import wave
 import discord
+from services.text_splitter import split_text
 from services.voicevox_service import VoiceVoxService
 
 logger = logging.getLogger(__name__)
 
 FFMPEG_BEFORE_OPTIONS = "-fflags nobuffer -flags low_delay -probesize 32 -analyzeduration 0"
 CONNECT_WAIT_SECONDS = 10
+# 1 回の合成に渡す最大文字数。長文は分割して先頭から順に再生する
+MAX_CHARS_PER_SYNTHESIS = 40
+
+def _wav_seconds(wav: bytes) -> float:
+    try:
+        with wave.open(io.BytesIO(wav)) as w:
+            return w.getnframes() / w.getframerate()
+    except (wave.Error, EOFError):
+        return -1.0
 
 class AudioPlayer:
     """1 ギルド分の読み上げキュー。
@@ -26,7 +37,8 @@ class AudioPlayer:
 
     def enqueue(self, text: str, speaker: int):
         self.last_active_at = discord.utils.utcnow()
-        self._queue.put_nowait(asyncio.create_task(self.voicevox.synthesize(text, speaker)))
+        for chunk in split_text(text, MAX_CHARS_PER_SYNTHESIS):
+            self._queue.put_nowait(asyncio.create_task(self.voicevox.synthesize(chunk, speaker)))
 
     def clear(self):
         while True:
@@ -70,10 +82,11 @@ class AudioPlayer:
                     logger.error("synthesis failed", exc_info = task.exception())
                     continue
                 ready = loop.time()
-                await self._play(task.result())
+                wav = task.result()
+                await self._play(wav)
                 logger.info(
-                    "playback: guild=%s wait_synthesis=%.2fs play=%.2fs backlog=%d",
-                    self.vc.guild.id, ready - dequeued, loop.time() - ready, self._queue.qsize()
+                    "playback: guild=%s wait_synthesis=%.2fs play=%.2fs audio=%.2fs backlog=%d",
+                    self.vc.guild.id, ready - dequeued, loop.time() - ready, _wav_seconds(wav), self._queue.qsize()
                 )
             except asyncio.CancelledError:
                 task.cancel()
